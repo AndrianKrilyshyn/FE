@@ -7,8 +7,9 @@ import { UploaderService } from './uploader.service';
 /** Selects the best supported MIME type for MediaRecorder */
 function selectMimeType(): string {
   const preferred = [
-    'video/webm;codecs=vp9',
-    'video/webm;codecs=vp8',
+    'video/webm;codecs=vp9,opus',
+    'video/webm;codecs=vp8,opus',
+    'video/webm;codecs=opus',
     'video/webm',
   ];
   for (const mime of preferred) {
@@ -35,10 +36,7 @@ export class MediaCaptureService implements OnDestroy {
   /** The MIME type being used for recording */
   readonly mimeType = signal('');
 
-  /**
-   * Request camera access.
-   * Video only — audio is not recorded per spec.
-   */
+  /** Request camera + microphone access. */
   async requestCamera(): Promise<MediaStream> {
     try {
       const mediaStream = await navigator.mediaDevices.getUserMedia({
@@ -47,7 +45,7 @@ export class MediaCaptureService implements OnDestroy {
           height: { ideal: 480 },
           frameRate: { ideal: 15, max: 24 },
         },
-        audio: false,
+        audio: true,
       });
       this.stream.set(mediaStream);
       return mediaStream;
@@ -74,7 +72,6 @@ export class MediaCaptureService implements OnDestroy {
       mimeType: mime || undefined,
     });
 
-    // Use RxJS to handle the ondataavailable event stream
     this.dataSubscription = fromEvent<BlobEvent>(this.recorder, 'dataavailable')
       .pipe(takeUntil(this.destroy$))
       .subscribe(event => {
@@ -83,7 +80,6 @@ export class MediaCaptureService implements OnDestroy {
         }
       });
 
-    // Start with timeslice = 30s
     this.recorder.start(environment.chunkDurationMs);
     this.isRecording.set(true);
   }

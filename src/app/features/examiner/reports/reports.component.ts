@@ -1,6 +1,6 @@
 import { Component, inject, signal, OnInit } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute } from '@angular/router';
 import { TableModule } from 'primeng/table';
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
@@ -8,27 +8,31 @@ import { environment } from '../../../../environments/environment';
 import { AttemptSummary } from '../../../core/models/attempt.model';
 import { AttemptDetail } from '../../../core/models/api-responses.model';
 import { TrustScorePipe } from '../../../shared/pipes/trust-score.pipe';
-import { AttemptDetailDialogComponent } from './attempt-detail-dialog.component';
+import { VideoPlayerDialogComponent } from './video-player-dialog.component';
 
 @Component({
   selector: 'app-reports',
   standalone: true,
-  imports: [TableModule, ButtonModule, InputTextModule, TrustScorePipe, AttemptDetailDialogComponent],
+  imports: [TableModule, ButtonModule, InputTextModule, TrustScorePipe, VideoPlayerDialogComponent],
   template: `
     <div class="reports-page">
       <header class="page-header">
         <div>
           <h1>Reports</h1>
           <p class="subtitle">
-            {{ testFilter() ? 'Attempts for specific test' : 'All attempts across your tests' }}
+            @if (filteredTestId) {
+              Attempts for selected test
+            } @else {
+              All candidate attempts across your tests
+            }
           </p>
         </div>
-        @if (testFilter()) {
+        @if (filteredTestId) {
           <p-button
-            label="← All Reports"
+            label="Show All"
             severity="secondary"
             [outlined]="true"
-            [text]="true"
+            icon="pi pi-times"
             (onClick)="clearFilter()" />
         }
       </header>
@@ -40,23 +44,25 @@ import { AttemptDetailDialogComponent } from './attempt-detail-dialog.component'
           [paginator]="true"
           [rows]="15"
           [rowHover]="true"
-          [globalFilterFields]="['candidateEmail', 'testName']"
           [sortField]="'trustScore'"
           [sortOrder]="1"
+          [globalFilterFields]="['candidateEmail', 'candidateName', 'testName']"
           styleClass="p-datatable-sm">
           <ng-template #caption>
-            <div class="table-search">
-              <input
-                pInputText
-                type="text"
-                placeholder="Search by candidate or test..."
-                (input)="onSearch($event)" />
+            <div class="table-toolbar">
+              <span class="p-input-icon-left">
+                <input
+                  pInputText
+                  type="text"
+                  placeholder="Search by email or test..."
+                  (input)="onGlobalFilter($event)" />
+              </span>
             </div>
           </ng-template>
           <ng-template #header>
             <tr>
               <th pSortableColumn="candidateEmail">Candidate <p-sortIcon field="candidateEmail" /></th>
-              @if (!testFilter()) {
+              @if (!filteredTestId) {
                 <th pSortableColumn="testName">Test <p-sortIcon field="testName" /></th>
               }
               <th pSortableColumn="score">Score <p-sortIcon field="score" /></th>
@@ -68,12 +74,12 @@ import { AttemptDetailDialogComponent } from './attempt-detail-dialog.component'
           <ng-template #body let-attempt>
             <tr>
               <td>
-                <div class="candidate-info">
+                <div class="candidate-cell">
                   <span class="candidate-name">{{ attempt.candidateName }}</span>
-                  <span class="candidate-email text-muted">{{ attempt.candidateEmail }}</span>
+                  <span class="candidate-email">{{ attempt.candidateEmail }}</span>
                 </div>
               </td>
-              @if (!testFilter()) {
+              @if (!filteredTestId) {
                 <td>
                   <span class="test-name">{{ attempt.testName }}</span>
                 </td>
@@ -115,7 +121,7 @@ import { AttemptDetailDialogComponent } from './attempt-detail-dialog.component'
           </ng-template>
           <ng-template #emptymessage>
             <tr>
-              <td [attr.colspan]="testFilter() ? 5 : 6" class="empty-cell">
+              <td [attr.colspan]="filteredTestId ? 5 : 6" class="empty-cell">
                 <p>No attempts found.</p>
               </td>
             </tr>
@@ -123,9 +129,9 @@ import { AttemptDetailDialogComponent } from './attempt-detail-dialog.component'
         </p-table>
       </div>
 
-      <app-attempt-detail-dialog
+      <app-video-player-dialog
         [visible]="dialogVisible()"
-        [detail]="selectedDetail()"
+        [report]="selectedReport()"
         (visibleChange)="dialogVisible.set($event)" />
     </div>
   `,
@@ -140,16 +146,19 @@ import { AttemptDetailDialogComponent } from './attempt-detail-dialog.component'
     .page-header h1 { margin: 0; font-size: 1.5rem; font-weight: 700; }
     .subtitle { margin: 4px 0 0; color: var(--color-muted); font-size: 0.875rem; }
     .table-container { padding: 0; overflow: hidden; }
-    .table-search { padding: 12px 16px; }
-    .table-search input { width: 300px; }
-    .candidate-info {
+    .table-toolbar {
+      display: flex;
+      justify-content: flex-end;
+      padding: 8px 0;
+    }
+    .candidate-cell {
       display: flex;
       flex-direction: column;
       gap: 2px;
     }
-    .candidate-name { font-weight: 500; }
-    .candidate-email { font-size: 0.75rem; }
-    .test-name { font-size: 0.875rem; }
+    .candidate-name { font-weight: 500; font-size: 0.875rem; }
+    .candidate-email { color: var(--color-muted); font-size: 0.75rem; }
+    .test-name { font-weight: 500; font-size: 0.875rem; }
     .score { font-weight: 600; font-variant-numeric: tabular-nums; }
     .text-muted { color: var(--color-muted); }
     .empty-cell { text-align: center; color: var(--color-muted); padding: 48px 0 !important; }
@@ -158,23 +167,24 @@ import { AttemptDetailDialogComponent } from './attempt-detail-dialog.component'
 export class ReportsComponent implements OnInit {
   private readonly http = inject(HttpClient);
   private readonly route = inject(ActivatedRoute);
-  private readonly router = inject(Router);
 
   readonly attempts = signal<AttemptSummary[]>([]);
   readonly loading = signal(true);
   readonly dialogVisible = signal(false);
-  readonly selectedDetail = signal<AttemptDetail | null>(null);
-  readonly testFilter = signal<string>('');
+  readonly selectedReport = signal<AttemptDetail | null>(null);
+
+  filteredTestId = '';
 
   ngOnInit(): void {
-    const testId = this.route.snapshot.queryParams['testId'] || '';
-    this.testFilter.set(testId);
+    this.filteredTestId = this.route.snapshot.queryParams['testId'] || '';
     this.loadAttempts();
   }
 
   private loadAttempts(): void {
-    const url = this.testFilter()
-      ? `${environment.apiUrl}/reports/tests/${this.testFilter()}`
+    this.loading.set(true);
+
+    const url = this.filteredTestId
+      ? `${environment.apiUrl}/reports/tests/${this.filteredTestId}`
       : `${environment.apiUrl}/reports/attempts`;
 
     this.http.get<AttemptSummary[]>(url).subscribe({
@@ -187,33 +197,32 @@ export class ReportsComponent implements OnInit {
   }
 
   clearFilter(): void {
-    this.testFilter.set('');
-    this.router.navigate(['/examiner/reports']);
-    this.loading.set(true);
+    this.filteredTestId = '';
     this.loadAttempts();
   }
 
-  viewDetails(attempt: AttemptSummary): void {
-    this.http.get<AttemptDetail>(`${environment.apiUrl}/reports/attempt/${attempt.attemptId}`).subscribe({
-      next: (detail) => {
-        this.selectedDetail.set(detail);
-        this.dialogVisible.set(true);
-      },
-    });
-  }
-
-  onSearch(event: Event): void {
+  onGlobalFilter(event: Event): void {
     const value = (event.target as HTMLInputElement).value.toLowerCase();
-    // Client-side filtering
     if (!value) {
       this.loadAttempts();
       return;
     }
-    const filtered = this.attempts().filter(a =>
-      a.candidateEmail?.toLowerCase().includes(value) ||
-      a.candidateName?.toLowerCase().includes(value) ||
-      a.testName?.toLowerCase().includes(value)
+    // Client-side filter on current data
+    this.attempts.update(all =>
+      all.filter(a =>
+        a.candidateEmail?.toLowerCase().includes(value) ||
+        a.candidateName?.toLowerCase().includes(value) ||
+        a.testName?.toLowerCase().includes(value)
+      )
     );
-    this.attempts.set(filtered);
+  }
+
+  viewDetails(attempt: AttemptSummary): void {
+    this.http.get<AttemptDetail>(`${environment.apiUrl}/reports/attempt/${attempt.attemptId}/detail`).subscribe({
+      next: (report) => {
+        this.selectedReport.set(report);
+        this.dialogVisible.set(true);
+      },
+    });
   }
 }

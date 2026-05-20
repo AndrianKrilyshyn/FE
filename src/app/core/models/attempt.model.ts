@@ -10,6 +10,7 @@ export interface Attempt {
 
 export interface AttemptSummary {
   attemptId: string;
+  candidateId: string;
   candidateEmail: string;
   candidateName: string;
   testName: string;

@@ -10,17 +10,17 @@ import { TestTemplate } from '../../../core/models/test.model';
   standalone: true,
   imports: [ButtonModule],
   template: `
-    <div class="templates-page">
+    <div class="template-list-page">
       <header class="page-header">
         <div>
           <h1>Templates</h1>
           <p class="subtitle">Manage your question templates</p>
         </div>
-        <p-button label="Create New Template" (onClick)="createNew()" />
+        <p-button label="Create New Template" icon="pi pi-plus" (onClick)="createNew()" />
       </header>
 
       @if (loading()) {
-        <div class="loading-grid">
+        <div class="templates-grid">
           @for (_ of [1,2,3]; track $index) {
             <div class="skeleton-card surface-card"></div>
           }
@@ -29,35 +29,49 @@ import { TestTemplate } from '../../../core/models/test.model';
         <div class="empty-state glass-card">
           <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24"
                fill="none" stroke="var(--color-muted)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
-            <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+            <polyline points="14 2 14 8 20 8"/>
+            <line x1="12" y1="18" x2="12" y2="12"/>
+            <line x1="9" y1="15" x2="15" y2="15"/>
           </svg>
           <h2>No Templates Yet</h2>
-          <p>Create your first template to start building tests.</p>
-          <p-button label="Create Template" (onClick)="createNew()" />
+          <p>Create your first question template to get started.</p>
+          <p-button
+            label="Create Template"
+            icon="pi pi-plus"
+            (onClick)="createNew()" />
         </div>
       } @else {
         <div class="templates-grid">
-          @for (tpl of templates(); track tpl.id) {
-            <div class="template-card glass-card" (click)="editTemplate(tpl)">
+          @for (tmpl of templates(); track tmpl.id) {
+            <div class="template-card glass-card" (click)="editTemplate(tmpl)">
               <div class="template-card-header">
-                <h3>{{ tpl.title || 'Untitled Template' }}</h3>
+                <h3>{{ tmpl.title || 'Untitled Template' }}</h3>
                 <span class="question-count badge">
-                  {{ tpl.contentSchema.questions.length }} questions
+                  {{ tmpl.contentSchema?.questions?.length ?? 0 }} questions
                 </span>
               </div>
               <div class="template-meta">
-                @if (tpl.createdAt) {
-                  <span class="meta-item text-muted">
-                    Created {{ formatDate(tpl.createdAt) }}
+                @if (tmpl.createdAt) {
+                  <span class="meta-item">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24"
+                         fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
+                      <line x1="16" y1="2" x2="16" y2="6"/>
+                      <line x1="8" y1="2" x2="8" y2="6"/>
+                      <line x1="3" y1="10" x2="21" y2="10"/>
+                    </svg>
+                    {{ formatDate(tmpl.createdAt) }}
                   </span>
                 }
-                <span class="meta-item text-muted">
-                  {{ getQuestionTypeSummary(tpl) }}
-                </span>
               </div>
-              <div class="template-action">
-                <span class="edit-hint text-muted">Click to edit →</span>
+              <div class="template-preview">
+                @for (q of getPreviewQuestions(tmpl); track $index) {
+                  <span class="preview-tag">{{ q }}</span>
+                }
+                @if ((tmpl.contentSchema?.questions?.length ?? 0) > 3) {
+                  <span class="preview-more">+{{ (tmpl.contentSchema?.questions?.length ?? 0) - 3 }} more</span>
+                }
               </div>
             </div>
           }
@@ -66,7 +80,7 @@ import { TestTemplate } from '../../../core/models/test.model';
     </div>
   `,
   styles: [`
-    .templates-page { max-width: 1000px; }
+    .template-list-page { max-width: 1000px; }
     .page-header {
       display: flex;
       align-items: flex-start;
@@ -75,7 +89,7 @@ import { TestTemplate } from '../../../core/models/test.model';
     }
     .page-header h1 { margin: 0; font-size: 1.5rem; font-weight: 700; }
     .subtitle { margin: 4px 0 0; color: var(--color-muted); font-size: 0.875rem; }
-    .templates-grid, .loading-grid {
+    .templates-grid {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
       gap: 16px;
@@ -101,39 +115,58 @@ import { TestTemplate } from '../../../core/models/test.model';
     }
     .template-card-header h3 {
       margin: 0;
-      font-size: 1.0625rem;
+      font-size: 1rem;
       font-weight: 600;
     }
     .question-count {
       background: var(--color-primary-muted);
       color: var(--color-primary);
       white-space: nowrap;
-      flex-shrink: 0;
     }
     .template-meta {
       display: flex;
-      flex-direction: column;
-      gap: 4px;
+      gap: 16px;
     }
-    .meta-item { font-size: 0.8125rem; }
-    .text-muted { color: var(--color-muted); }
-    .template-action {
-      margin-top: auto;
-    }
-    .edit-hint {
+    .meta-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--color-muted);
       font-size: 0.75rem;
-      opacity: 0;
-      transition: var(--transition-default);
     }
-    .template-card:hover .edit-hint { opacity: 1; }
+    .template-preview {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .preview-tag {
+      font-size: 0.6875rem;
+      padding: 3px 8px;
+      border-radius: var(--radius-sm);
+      background: var(--color-surface-hover);
+      color: var(--color-muted);
+      max-width: 200px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .preview-more {
+      font-size: 0.6875rem;
+      color: var(--color-muted);
+      padding: 3px 0;
+    }
     .empty-state {
       text-align: center;
       padding: 64px 32px;
       max-width: 400px;
       margin: 64px auto;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
     }
-    .empty-state h2 { margin: 16px 0 8px; font-size: 1.25rem; }
-    .empty-state p { color: var(--color-muted); font-size: 0.875rem; margin-bottom: 20px; }
+    .empty-state h2 { margin: 8px 0 0; font-size: 1.25rem; color: var(--color-text); }
+    .empty-state p { color: var(--color-muted); font-size: 0.875rem; margin-bottom: 12px; }
     .skeleton-card {
       height: 160px;
       animation: skeleton-pulse 1.5s ease-in-out infinite;
@@ -162,27 +195,22 @@ export class TemplateListComponent implements OnInit {
   }
 
   createNew(): void {
-    this.router.navigate(['/examiner/templates/new/edit']);
+    this.router.navigate(['/examiner/templates', 'new', 'edit']);
   }
 
-  editTemplate(tpl: TestTemplate): void {
-    this.router.navigate(['/examiner/templates', tpl.id, 'edit']);
+  editTemplate(tmpl: TestTemplate): void {
+    this.router.navigate(['/examiner/templates', tmpl.id, 'edit']);
+  }
+
+  getPreviewQuestions(tmpl: TestTemplate): string[] {
+    return (tmpl.contentSchema?.questions ?? [])
+      .slice(0, 3)
+      .map(q => q.text.length > 40 ? q.text.substring(0, 40) + '...' : q.text);
   }
 
   formatDate(iso: string): string {
     return new Date(iso).toLocaleDateString('en-US', {
       month: 'short', day: 'numeric', year: 'numeric',
     });
-  }
-
-  getQuestionTypeSummary(tpl: TestTemplate): string {
-    const qs = tpl.contentSchema.questions;
-    if (qs.length === 0) return 'Empty template';
-    const types = new Set(qs.map(q => q.type));
-    const labels: string[] = [];
-    if (types.has('single_choice')) labels.push('Single choice');
-    if (types.has('multi_choice')) labels.push('Multi choice');
-    if (types.has('text')) labels.push('Text');
-    return labels.join(', ');
   }
 }

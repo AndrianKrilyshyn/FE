@@ -27,10 +27,7 @@ export class AuthService {
   }
 
   register(request: RegisterRequest) {
-    return this.http.post<AuthResponse>(`${environment.apiUrl}/auth/register`, {
-      ...request,
-      role: 'EXAMINER',
-    }).pipe(
+    return this.http.post<AuthResponse>(`${environment.apiUrl}/auth/register`, request).pipe(
       tap(res => this.setSession(res.token)),
     );
   }
@@ -46,9 +43,15 @@ export class AuthService {
     return this._token();
   }
 
-  /** Navigate to examiner dashboard after login */
+  /** Navigate to the examiner dashboard (only role with full auth) */
   navigateToDashboard(): void {
-    this.router.navigate(['/examiner']);
+    const r = this.role();
+    if (r === 'EXAMINER') {
+      this.router.navigate(['/examiner']);
+    } else {
+      // Candidates don't use JWT auth — redirect to login
+      this.router.navigate(['/auth/login']);
+    }
   }
 
   private setSession(token: string): void {

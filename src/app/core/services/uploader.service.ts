@@ -57,22 +57,20 @@ export class UploaderService implements OnDestroy {
     this.uploadState.incrementPending();
     this.consumeUrl(attemptId).then(url => {
       if (!url) {
-        console.error('[Uploader] No presigned URL available');
+        console.error('[UPLOADER] No presigned URL available — persisting to retry queue');
         this.persistToRetryQueue(blob, '', attemptId);
         return;
       }
-
       this.uploadState.incrementInFlight();
 
       this.putToS3(blob, url).pipe(
         retry({
           count: 3,
-          delay: (error, retryCount) => {
+          delay: (_error, retryCount) => {
             const backoffMs = Math.min(
               2000 * Math.pow(2, retryCount - 1),
               environment.maxRetryDelayMs,
             );
-            console.warn(`[Uploader] Retry #${retryCount} in ${backoffMs}ms`, error);
             return of(null).pipe(delay(backoffMs));
           },
         }),
@@ -80,7 +78,10 @@ export class UploaderService implements OnDestroy {
         takeUntil(this.destroy$),
       ).subscribe({
         next: () => this.uploadState.markUploaded(),
-        error: () => this.persistToRetryQueue(blob, url, attemptId),
+        error: (err) => {
+          console.error('[UPLOADER] Chunk failed permanently, adding to retry queue', err);
+          this.persistToRetryQueue(blob, url, attemptId);
+        },
       });
     });
   }
@@ -180,7 +181,7 @@ export class UploaderService implements OnDestroy {
       const res = await this.fetchPresignedUrls(attemptId, environment.presignedUrlBatchSize);
       this.presignedUrls.push(...res.urls);
     } catch (err) {
-      console.error('[Uploader] Failed to fetch presigned URLs', err);
+      console.error('[UPLOADER] Failed to fetch presigned URLs', err);
     } finally {
       this.isFetchingUrls = false;
     }

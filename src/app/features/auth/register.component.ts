@@ -22,7 +22,7 @@ import { AuthService } from '../../core/services/auth.service';
             </svg>
           </div>
           <h1>Create Account</h1>
-          <p class="subtitle">Create your examiner account</p>
+          <p class="subtitle">Set up your examiner account</p>
         </div>
 
         <form [formGroup]="form" (ngSubmit)="onSubmit()" class="auth-form">
@@ -164,6 +164,7 @@ export class RegisterComponent {
       fullName: val.fullName,
       email: val.email,
       password: val.password,
+      role: 'EXAMINER',  // Only examiners register
     }).subscribe({
       next: () => {
         this.loading.set(false);

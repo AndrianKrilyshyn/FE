@@ -16,7 +16,7 @@ export const roleGuard: CanActivateFn = (route: ActivatedRouteSnapshot) => {
     return true;
   }
 
-  // Redirect to the correct dashboard instead of showing forbidden
-  auth.navigateToDashboard();
+  // Redirect to login — only EXAMINER role uses protected routes
+  router.navigate(['/auth/login']);
   return false;
 };

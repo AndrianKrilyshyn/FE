@@ -1,141 +1,156 @@
 import { Component, inject, signal, OnInit } from '@angular/core';
-import { ActivatedRoute, Router } from '@angular/router';
 import { FormBuilder, FormArray, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
+import { ActivatedRoute, Router } from '@angular/router';
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
 import { SelectModule } from 'primeng/select';
 import { MessageModule } from 'primeng/message';
 import { environment } from '../../../../environments/environment';
 import { ContentSchema, Question, TestTemplate } from '../../../core/models/test.model';
+import { LoadingSpinnerComponent } from '../../../shared/components/loading-spinner.component';
 
 type QuestionType = 'single_choice' | 'multi_choice' | 'text';
 
 @Component({
   selector: 'app-template-editor',
   standalone: true,
-  imports: [ReactiveFormsModule, ButtonModule, InputTextModule, SelectModule, MessageModule],
+  imports: [ReactiveFormsModule, ButtonModule, InputTextModule, SelectModule, MessageModule, LoadingSpinnerComponent],
   template: `
-    <div class="builder-page">
-      <header class="page-header">
-        <div>
-          <h1>{{ isNew() ? 'Create Template' : 'Edit Template' }}</h1>
-          <p class="subtitle">{{ isNew() ? 'Build a new question template' : 'Modify your template' }}</p>
-        </div>
-        <p-button label="← Back to Templates" severity="secondary" [outlined]="true" [text]="true" (onClick)="goBack()" />
-      </header>
-
-      @if (successMsg()) {
-        <p-message severity="success" [text]="successMsg()" styleClass="w-full msg" />
-      }
-      @if (errorMsg()) {
-        <p-message severity="error" [text]="errorMsg()" styleClass="w-full msg" />
-      }
-
-      <form [formGroup]="form">
-        <div class="field title-field">
-          <label>Template Title</label>
-          <input pInputText formControlName="title" placeholder="e.g. JavaScript Fundamentals" class="w-full" />
-        </div>
-
-        <div formArrayName="questions" class="questions-list">
-          @for (q of questionsArray.controls; track $index; let i = $index) {
-            <div [formGroupName]="i" class="question-block glass-card" [@.disabled]="false">
-              <div class="question-header">
-                <span class="question-number">Q{{ i + 1 }}</span>
-                <p-select
-                  formControlName="type"
-                  [options]="questionTypeOptions"
-                  optionLabel="label"
-                  optionValue="value"
-                  placeholder="Question type"
-                  (onChange)="onTypeChange(i)" />
-                <button
-                  type="button"
-                  class="remove-btn"
-                  (click)="removeQuestion(i)"
-                  aria-label="Remove question">
-                  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"
-                       fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-                  </svg>
-                </button>
-              </div>
-
-              <div class="field">
-                <label>Question Text</label>
-                <input
-                  pInputText
-                  formControlName="text"
-                  placeholder="Enter your question..."
-                  class="w-full" />
-              </div>
-
-              @if (getQuestionType(i) !== 'text') {
-                <div class="options-section">
-                  <label class="options-label">Answer Options</label>
-                  <div formArrayName="options" class="options-builder">
-                    @for (opt of getOptions(i).controls; track $index; let j = $index) {
-                      <div [formGroupName]="j" class="option-row">
-                        <input
-                          pInputText
-                          formControlName="text"
-                          [placeholder]="'Option ' + (j + 1)"
-                          class="option-input" />
-                        <button
-                          type="button"
-                          class="remove-option-btn"
-                          (click)="removeOption(i, j)"
-                          [disabled]="getOptions(i).length <= 2">
-                          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24"
-                               fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <line x1="5" y1="12" x2="19" y2="12"/>
-                          </svg>
-                        </button>
-                      </div>
-                    }
-                  </div>
-                  <p-button
-                    type="button"
-                    label="Add Option"
-                    severity="secondary"
-                    [outlined]="true"
-                    size="small"
-                    (onClick)="addOption(i)" />
-                </div>
-
-                @if (getQuestionType(i) === 'single_choice') {
-                  <div class="field">
-                    <label>Correct Answer</label>
-                    <p-select
-                      formControlName="correctOptionId"
-                      [options]="getOptionChoices(i)"
-                      optionLabel="label"
-                      optionValue="value"
-                      placeholder="Select correct option" />
-                  </div>
-                }
-              }
-            </div>
-          }
-        </div>
-
-        <div class="builder-actions">
+    @if (loadingTemplate()) {
+      <app-loading-spinner message="Loading template..." />
+    } @else {
+      <div class="builder-page">
+        <header class="page-header">
+          <div>
+            <h1>{{ isNew() ? 'New Template' : 'Edit Template' }}</h1>
+            <p class="subtitle">{{ isNew() ? 'Create a new question template' : 'Modify your question template' }}</p>
+          </div>
           <p-button
-            type="button"
-            label="Add Question"
+            label="Back to Templates"
             severity="secondary"
             [outlined]="true"
-            (onClick)="addQuestion()" />
-          <p-button
-            type="button"
-            [label]="isNew() ? 'Save Template' : 'Update Template'"
-            [loading]="saving()"
-            [disabled]="form.invalid || saving() || questionsArray.length === 0"
-            (onClick)="saveTemplate()" />
-        </div>
-      </form>
-    </div>
+            icon="pi pi-arrow-left"
+            (onClick)="goBack()" />
+        </header>
+
+        @if (successMsg()) {
+          <p-message severity="success" [text]="successMsg()" styleClass="w-full msg" />
+        }
+        @if (errorMsg()) {
+          <p-message severity="error" [text]="errorMsg()" styleClass="w-full msg" />
+        }
+
+        <form [formGroup]="form">
+          <div class="field title-field">
+            <label>Template Title</label>
+            <input
+              pInputText
+              formControlName="title"
+              placeholder="e.g. JavaScript Fundamentals"
+              class="w-full" />
+          </div>
+
+          <div formArrayName="questions" class="questions-list">
+            @for (q of questionsArray.controls; track $index; let i = $index) {
+              <div [formGroupName]="i" class="question-block glass-card" [@.disabled]="false">
+                <div class="question-header">
+                  <span class="question-number">Q{{ i + 1 }}</span>
+                  <p-select
+                    formControlName="type"
+                    [options]="questionTypeOptions"
+                    optionLabel="label"
+                    optionValue="value"
+                    placeholder="Question type"
+                    (onChange)="onTypeChange(i)" />
+                  <button
+                    type="button"
+                    class="remove-btn"
+                    (click)="removeQuestion(i)"
+                    aria-label="Remove question">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"
+                         fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+                    </svg>
+                  </button>
+                </div>
+
+                <div class="field">
+                  <label>Question Text</label>
+                  <input
+                    pInputText
+                    formControlName="text"
+                    placeholder="Enter your question..."
+                    class="w-full" />
+                </div>
+
+                @if (getQuestionType(i) !== 'text') {
+                  <div class="options-section">
+                    <label class="options-label">Answer Options</label>
+                    <div formArrayName="options" class="options-builder">
+                      @for (opt of getOptions(i).controls; track $index; let j = $index) {
+                        <div [formGroupName]="j" class="option-row">
+                          <input
+                            pInputText
+                            formControlName="text"
+                            [placeholder]="'Option ' + (j + 1)"
+                            class="option-input" />
+                          <button
+                            type="button"
+                            class="remove-option-btn"
+                            (click)="removeOption(i, j)"
+                            [disabled]="getOptions(i).length <= 2">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24"
+                                 fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                              <line x1="5" y1="12" x2="19" y2="12"/>
+                            </svg>
+                          </button>
+                        </div>
+                      }
+                    </div>
+                    <p-button
+                      type="button"
+                      label="Add Option"
+                      severity="secondary"
+                      [outlined]="true"
+                      size="small"
+                      (onClick)="addOption(i)" />
+                  </div>
+
+                  @if (getQuestionType(i) === 'single_choice') {
+                    <div class="field">
+                      <label>Correct Answer</label>
+                      <p-select
+                        formControlName="correctOptionId"
+                        [options]="getOptionChoices(i)"
+                        optionLabel="label"
+                        optionValue="value"
+                        placeholder="Select correct option" />
+                    </div>
+                  }
+                }
+              </div>
+            }
+          </div>
+
+          <div class="builder-actions">
+            <p-button
+              type="button"
+              label="Add Question"
+              severity="secondary"
+              [outlined]="true"
+              icon="pi pi-plus"
+              (onClick)="addQuestion()" />
+            <p-button
+              type="button"
+              [label]="isNew() ? 'Save Template' : 'Update Template'"
+              [loading]="saving()"
+              [disabled]="form.invalid || saving() || questionsArray.length === 0"
+              (onClick)="saveTemplate()" />
+          </div>
+        </form>
+      </div>
+    }
   `,
   styles: [`
     .builder-page { max-width: 800px; }
@@ -148,7 +163,7 @@ type QuestionType = 'single_choice' | 'multi_choice' | 'text';
     .page-header h1 { margin: 0; font-size: 1.5rem; font-weight: 700; }
     .subtitle { margin: 4px 0 0; color: var(--color-muted); font-size: 0.875rem; }
     .msg { margin-bottom: 16px; }
-    .title-field { margin-bottom: 24px; }
+    .title-field { margin-bottom: 20px; }
     .questions-list {
       display: flex;
       flex-direction: column;
@@ -247,6 +262,7 @@ export class TemplateEditorComponent implements OnInit {
   private readonly router = inject(Router);
 
   readonly saving = signal(false);
+  readonly loadingTemplate = signal(false);
   readonly successMsg = signal('');
   readonly errorMsg = signal('');
   readonly isNew = signal(true);
@@ -269,35 +285,27 @@ export class TemplateEditorComponent implements OnInit {
   }
 
   ngOnInit(): void {
-    this.templateId = this.route.snapshot.params['id'] || '';
-    this.isNew.set(this.templateId === 'new' || !this.templateId);
+    this.templateId = this.route.snapshot.paramMap.get('id') || 'new';
+    this.isNew.set(this.templateId === 'new');
 
     if (!this.isNew()) {
-      this.loadTemplate();
+      this.loadingTemplate.set(true);
+      this.http.get<TestTemplate>(`${environment.apiUrl}/tests/templates/${this.templateId}`).subscribe({
+        next: (tmpl) => {
+          this.form.get('title')?.setValue(tmpl.title || '');
+          if (tmpl.contentSchema?.questions) {
+            for (const q of tmpl.contentSchema.questions) {
+              this.addQuestionFromData(q);
+            }
+          }
+          this.loadingTemplate.set(false);
+        },
+        error: () => {
+          this.errorMsg.set('Failed to load template.');
+          this.loadingTemplate.set(false);
+        },
+      });
     }
-  }
-
-  private loadTemplate(): void {
-    this.http.get<TestTemplate>(`${environment.apiUrl}/tests/templates/${this.templateId}`).subscribe({
-      next: (tpl) => {
-        this.form.patchValue({ title: tpl.title || '' });
-        tpl.contentSchema?.questions?.forEach(q => this.addQuestionFromData(q));
-      },
-      error: (err) => {
-        this.errorMsg.set('Failed to load template.');
-      },
-    });
-  }
-
-  private addQuestionFromData(q: Question): void {
-    const options = 'options' in q ? q.options : [];
-    const group = this.fb.group({
-      type: [q.type, Validators.required],
-      text: [q.text, Validators.required],
-      options: this.fb.array(options.map(o => this.fb.group({ id: [o.id], text: [o.text, Validators.required] }))),
-      correctOptionId: ['correctOptionId' in q ? q.correctOptionId : ''],
-    });
-    this.questionsArray.push(group);
   }
 
   addQuestion(): void {
@@ -306,6 +314,20 @@ export class TemplateEditorComponent implements OnInit {
       text: ['', Validators.required],
       options: this.fb.array([this.createOption(), this.createOption()]),
       correctOptionId: [''],
+    });
+    this.questionsArray.push(q);
+  }
+
+  private addQuestionFromData(question: Question): void {
+    const options = 'options' in question
+      ? question.options.map(o => this.fb.group({ id: [o.id], text: [o.text, Validators.required] }))
+      : [];
+
+    const q = this.fb.group({
+      type: [question.type, Validators.required],
+      text: [question.text, Validators.required],
+      options: this.fb.array(options.length > 0 ? options : []),
+      correctOptionId: ['correctOptionId' in question ? question.correctOptionId : ''],
     });
     this.questionsArray.push(q);
   }
@@ -365,17 +387,17 @@ export class TemplateEditorComponent implements OnInit {
 
     const schema = this.buildContentSchema();
     const title = this.form.get('title')?.value || '';
-
     const body = { title, contentSchema: schema };
-    const req$ = this.isNew()
+
+    const request$ = this.isNew()
       ? this.http.post(`${environment.apiUrl}/tests/templates`, body)
       : this.http.put(`${environment.apiUrl}/tests/templates/${this.templateId}`, body);
 
-    req$.subscribe({
+    request$.subscribe({
       next: () => {
         this.saving.set(false);
         this.successMsg.set(this.isNew() ? 'Template created!' : 'Template updated!');
-        setTimeout(() => this.router.navigate(['/examiner/templates']), 1200);
+        setTimeout(() => this.router.navigate(['/examiner/templates']), 1000);
       },
       error: (err) => {
         this.saving.set(false);

@@ -6,16 +6,15 @@ import { ButtonModule } from 'primeng/button';
 import { RadioButtonModule } from 'primeng/radiobutton';
 import { CheckboxModule } from 'primeng/checkbox';
 import { TextareaModule } from 'primeng/textarea';
-import { environment } from '../../../../environments/environment';
-import { Test, Question } from '../../../core/models/test.model';
-import { CandidateStartRequest, CandidateStartResponse } from '../../../core/models/api-responses.model';
+import { CandidateSessionService } from '../../../core/services/candidate-session.service';
 import { TestStateService } from '../../../core/services/test-state.service';
 import { MediaCaptureService } from '../../../core/services/media-capture.service';
 import { UploaderService } from '../../../core/services/uploader.service';
 import { UploadStateService } from '../../../core/services/upload-state.service';
-import { CandidateSessionService } from '../../../core/services/candidate-session.service';
+import { Question, ContentSchema } from '../../../core/models/test.model';
 import { TimerComponent } from '../../../shared/components/timer.component';
 import { LoadingSpinnerComponent } from '../../../shared/components/loading-spinner.component';
+import { environment } from '../../../../environments/environment';
 
 @Component({
   selector: 'app-test-runner',
@@ -26,7 +25,9 @@ import { LoadingSpinnerComponent } from '../../../shared/components/loading-spin
   ],
   template: `
     @if (isFinishing()) {
-      <app-loading-spinner [overlay]="true" message="Uploading remaining video chunks..." />
+      <app-loading-spinner
+        [overlay]="true"
+        [message]="finishMessage()" />
     }
 
     @if (isComplete()) {
@@ -38,15 +39,15 @@ import { LoadingSpinnerComponent } from '../../../shared/components/loading-spin
             <polyline points="22 4 12 14.01 9 11.01"/>
           </svg>
           <h1>Assessment Complete!</h1>
-          <p>Your answers have been submitted successfully. Your results will be reviewed by the examiner.</p>
+          <p>Your answers have been submitted successfully. You may now close this window.</p>
         </div>
       </div>
-    } @else if (testData()) {
+    } @else if (contentSchema()) {
       <div class="test-runner-page">
         <!-- Top bar -->
         <header class="test-header">
           <div class="test-title">
-            <h2>{{ testData()!.title }}</h2>
+            <h2>{{ testTitle() }}</h2>
             <span class="question-counter">
               Question {{ testState.currentQuestionIndex() + 1 }} of {{ questions().length }}
             </span>
@@ -117,7 +118,7 @@ import { LoadingSpinnerComponent } from '../../../shared/components/loading-spin
 
           @if (isLastQuestion()) {
             <p-button
-              label="Finish Assessment"
+              label="Finish"
               severity="danger"
               (onClick)="finishExam()" />
           } @else {
@@ -142,7 +143,7 @@ import { LoadingSpinnerComponent } from '../../../shared/components/loading-spin
         </div>
       </div>
     } @else {
-      <app-loading-spinner [overlay]="true" message="Preparing your assessment..." />
+      <app-loading-spinner [overlay]="true" message="Loading assessment..." />
     }
   `,
   styles: [`
@@ -286,25 +287,27 @@ import { LoadingSpinnerComponent } from '../../../shared/components/loading-spin
     }
     .complete-card p {
       color: var(--color-muted);
-      margin-bottom: 24px;
+      margin-bottom: 0;
     }
   `],
 })
 export class TestRunnerComponent implements OnInit, OnDestroy {
-  private readonly http = inject(HttpClient);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   readonly testState = inject(TestStateService);
   private readonly mediaCapture = inject(MediaCaptureService);
   private readonly uploader = inject(UploaderService);
   private readonly uploadState = inject(UploadStateService);
-  private readonly session = inject(CandidateSessionService);
+  private readonly candidateSession = inject(CandidateSessionService);
+  private readonly http = inject(HttpClient);
 
-  readonly testData = signal<{ title: string; contentSchema: any } | null>(null);
+  readonly contentSchema = signal<ContentSchema | null>(null);
+  readonly testTitle = signal('');
   readonly isFinishing = signal(false);
   readonly isComplete = signal(false);
+  readonly finishMessage = signal('Finalizing your submission...');
 
-  readonly questions = computed<Question[]>(() => this.testData()?.contentSchema?.questions ?? []);
+  readonly questions = computed<Question[]>(() => this.contentSchema()?.questions ?? []);
 
   readonly currentQuestion = computed<Question | null>(() => {
     const qs = this.questions();
@@ -346,78 +349,51 @@ export class TestRunnerComponent implements OnInit, OnDestroy {
   private timeUpCheckInterval: ReturnType<typeof setInterval> | null = null;
 
   async ngOnInit(): Promise<void> {
+    const session = this.candidateSession.session();
+    const accessCode = this.route.parent?.snapshot.paramMap.get('accessCode') || '';
+
+    if (!session) {
+      this.router.navigate(['/test', accessCode]);
+      return;
+    }
+
+    // Load content schema from session (saved during test-entry step)
+    this.testTitle.set(session.testTitle);
+    if (session.contentSchema?.questions?.length) {
+      this.contentSchema.set(session.contentSchema);
+    } else {
+      // Fallback: fetch contentSchema from backend if session doesn't have it
+      await this.fetchContentSchema(session.testId);
+    }
+
     // Try F5 recovery first
     const restored = this.testState.restoreFromStorage();
 
-    if (restored && this.testState.testId()) {
-      await this.loadTestData(this.testState.testId()!);
+    if (restored && this.testState.attemptId()) {
+      // Resume recording after F5
       await this.resumeRecording();
     } else {
-      // Fresh start — use session data to create attempt
-      if (!this.session.hasSession()) {
-        this.router.navigate(['/']);
-        return;
+      // Fresh start — session already has attemptId from TestEntry
+      this.testState.initNewTest(session.attemptId, session.testId, session.durationMinutes);
+
+      // Initialize uploader and start recording
+      await this.uploader.init(session.attemptId);
+      try {
+        if (!this.mediaCapture.stream()) {
+          await this.mediaCapture.requestCamera();
+        }
+        this.mediaCapture.startRecording(session.attemptId);
+      } catch (err) {
+        console.error('[TestRunner] Failed to start camera:', err);
       }
-      await this.startFreshAttempt();
     }
 
+    // Monitor timer for auto-finish
     this.timeUpCheckInterval = setInterval(() => {
       if (this.testState.isTimeUp() && !this.isFinishing() && !this.isComplete()) {
         this.finishExam();
       }
     }, 1000);
-  }
-
-  private async loadTestData(testId: string): Promise<void> {
-    return new Promise<void>((resolve, reject) => {
-      this.http.get<any>(`${environment.apiUrl}/tests/${testId}`).subscribe({
-        next: (test) => {
-          this.testData.set(test);
-          resolve();
-        },
-        error: reject,
-      });
-    });
-  }
-
-  private async startFreshAttempt(): Promise<void> {
-    const s = this.session.get();
-
-    const body: CandidateStartRequest = {
-      accessCode: s.accessCode,
-      candidateEmail: s.candidateEmail,
-      candidateName: s.candidateName,
-    };
-
-    return new Promise<void>((resolve, reject) => {
-      this.http.post<CandidateStartResponse>(`${environment.apiUrl}/attempts/start`, body).subscribe({
-        next: async (res) => {
-          this.session.setAttemptId(res.attemptId);
-
-          this.testData.set({
-            title: res.title,
-            contentSchema: res.contentSchema,
-          });
-
-          this.testState.initNewTest(res.attemptId, res.testId, res.durationMinutes);
-
-          // Initialize uploader and start recording
-          await this.uploader.init(res.attemptId);
-          if (this.mediaCapture.stream()) {
-            this.mediaCapture.startRecording(res.attemptId);
-          } else {
-            try {
-              await this.mediaCapture.requestCamera();
-              this.mediaCapture.startRecording(res.attemptId);
-            } catch {
-              console.error('[TestRunner] Failed to start camera');
-            }
-          }
-          resolve();
-        },
-        error: reject,
-      });
-    });
   }
 
   private async resumeRecording(): Promise<void> {
@@ -426,9 +402,24 @@ export class TestRunnerComponent implements OnInit, OnDestroy {
     try {
       await this.mediaCapture.requestCamera();
       this.mediaCapture.startRecording(attemptId);
-    } catch {
-      console.error('[TestRunner] Failed to resume camera');
+    } catch (err) {
+      console.error('[TestRunner] Failed to resume camera:', err);
     }
+  }
+
+  /** Fallback: fetch contentSchema if not available in session */
+  private fetchContentSchema(testId: string): Promise<void> {
+    return new Promise<void>((resolve) => {
+      this.http.get<any>(`${environment.apiUrl}/tests/${testId}`).subscribe({
+        next: (test: any) => {
+          if (test?.contentSchema) {
+            this.contentSchema.set(test.contentSchema);
+          }
+          resolve();
+        },
+        error: () => resolve(),
+      });
+    });
   }
 
   onSingleChoice(questionId: string, optionId: string): void {
@@ -472,21 +463,35 @@ export class TestRunnerComponent implements OnInit, OnDestroy {
   async finishExam(): Promise<void> {
     if (this.isFinishing() || this.isComplete()) return;
     this.isFinishing.set(true);
+    this.finishMessage.set('Stopping recording...');
 
     await this.mediaCapture.stopRecording();
+
+    const updateMsg = setInterval(() => {
+      const pending = this.uploadState.pendingCount();
+      const inFlight = this.uploadState.inFlightCount();
+      if (pending > 0 || inFlight > 0) {
+        this.finishMessage.set(`Uploading video... (${inFlight} in progress)`);
+      } else {
+        this.finishMessage.set('Submitting answers...');
+      }
+    }, 500);
+
     await this.uploader.waitForAllUploads();
+    clearInterval(updateMsg);
+    this.finishMessage.set('Submitting answers...');
 
     const attemptId = this.testState.attemptId()!;
     this.testState.finishAttempt(attemptId).subscribe({
       next: () => {
         this.mediaCapture.releaseCamera();
         this.testState.clearStorage();
-        this.session.clear();
+        this.candidateSession.clearSession();
         this.isFinishing.set(false);
         this.isComplete.set(true);
       },
       error: (err) => {
-        console.error('[TestRunner] Failed to finish attempt', err);
+        console.error('[TEST-RUNNER] Failed to submit attempt', err);
         this.isFinishing.set(false);
         this.isComplete.set(true);
       },
