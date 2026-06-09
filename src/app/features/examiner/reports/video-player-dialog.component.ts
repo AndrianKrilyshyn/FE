@@ -1,4 +1,4 @@
-import { Component, Input, Output, EventEmitter, signal, computed } from '@angular/core';
+import { Component, input, output, signal, computed, effect } from '@angular/core';
 import { DialogModule } from 'primeng/dialog';
 import { ButtonModule } from 'primeng/button';
 import { TabsModule } from 'primeng/tabs';
@@ -6,7 +6,6 @@ import {
   AttemptDetail,
   ProctoringEvent,
   CategoryBreakdownItem,
-  Violation,
   EventCategory,
 } from '../../../core/models/api-responses.model';
 import { TrustScorePipe } from '../../../shared/pipes/trust-score.pipe';
@@ -29,30 +28,30 @@ const CATEGORY_LABEL: Record<string, string> = {
   template: `
     <p-dialog
       header="Attempt Details"
-      [visible]="visible"
+      [visible]="visible()"
       (visibleChange)="visibleChange.emit($event)"
       [modal]="true"
       [draggable]="false"
       [style]="{ width: '900px', maxHeight: '90vh' }">
 
-      @if (report) {
+      @if (report(); as r) {
         <!-- Candidate info bar -->
         <div class="info-bar glass-card">
           <div class="info-item">
             <span class="info-label">Candidate</span>
-            <span class="info-value">{{ report.candidateName }}</span>
-            <span class="info-sub">{{ report.candidateEmail }}</span>
+            <span class="info-value">{{ r.candidateName }}</span>
+            <span class="info-sub">{{ r.candidateEmail }}</span>
           </div>
           <div class="info-item">
             <span class="info-label">Test</span>
-            <span class="info-value">{{ report.testTitle }}</span>
+            <span class="info-value">{{ r.testTitle }}</span>
           </div>
           <div class="info-item">
             <span class="info-label">Trust Score</span>
-            @if (report.report) {
-              @let ts = report.report.trustScore | trustScore;
+            @if (r.report) {
+              @let ts = r.report.trustScore | trustScore;
               <span [class]="'info-value ' + ts.cssClass">
-                {{ report.report.trustScore }}% — {{ ts.label }}
+                {{ r.report.trustScore }}% — {{ ts.label }}
               </span>
             } @else {
               <span class="info-value text-muted">—</span>
@@ -60,7 +59,7 @@ const CATEGORY_LABEL: Record<string, string> = {
           </div>
           <div class="info-item">
             <span class="info-label">Violations</span>
-            <span class="info-value">{{ report.report?.totalViolations ?? '—' }}</span>
+            <span class="info-value">{{ r.report?.totalViolations ?? '—' }}</span>
           </div>
         </div>
 
@@ -73,7 +72,7 @@ const CATEGORY_LABEL: Record<string, string> = {
           <p-tabpanels>
             <!-- Proctoring Tab -->
             <p-tabpanel value="0">
-              @if (!report.report) {
+              @if (!r.report) {
                 <div class="no-clips">
                   <p>Proctoring report is being generated. Check back soon.</p>
                 </div>
@@ -234,6 +233,7 @@ const CATEGORY_LABEL: Record<string, string> = {
       border: 1px solid var(--color-border);
       border-radius: var(--radius-sm);
       background: var(--color-surface);
+      color: var(--color-text);
       font-size: 0.75rem;
     }
     .chip-label { font-weight: 600; }
@@ -430,14 +430,22 @@ const CATEGORY_LABEL: Record<string, string> = {
   `],
 })
 export class VideoPlayerDialogComponent {
-  @Input() visible = false;
-  @Input() report: AttemptDetail | null = null;
-  @Output() visibleChange = new EventEmitter<boolean>();
+  readonly visible = input(false);
+  readonly report = input<AttemptDetail | null>(null);
+  readonly visibleChange = output<boolean>();
 
   readonly activeEventIndex = signal(0);
 
+  constructor() {
+    // Reset active clip index whenever a new report is loaded
+    effect(() => {
+      this.report();
+      this.activeEventIndex.set(0);
+    });
+  }
+
   readonly events = computed<ProctoringEvent[]>(() =>
-    this.report?.report?.events ?? [],
+    this.report()?.report?.events ?? [],
   );
 
   readonly activeEvent = computed<ProctoringEvent | undefined>(() =>
@@ -467,13 +475,14 @@ export class VideoPlayerDialogComponent {
   }
 
   readonly questions = computed<Question[]>(() =>
-    this.report?.contentSchema?.questions ?? [],
+    this.report()?.contentSchema?.questions ?? [],
   );
 
   private parsedAnswers = computed<AnswersPayload>(() => {
-    if (!this.report?.answersJson) return {};
+    const r = this.report();
+    if (!r?.answersJson) return {};
     try {
-      return JSON.parse(this.report.answersJson);
+      return JSON.parse(r.answersJson);
     } catch {
       return {};
     }

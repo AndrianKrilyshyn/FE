@@ -43,6 +43,32 @@
 }
 
 /* ============================
+   Light Theme Overrides
+   ============================ */
+
+[data-theme="light"] {
+  --color-bg:            #F8FAFC;
+  --color-surface:       #FFFFFF;
+  --color-surface-hover: #F1F5F9;
+  --color-border:        #E2E8F0;
+  --color-primary:       #6C63FF;
+  --color-primary-hover: #5B52E8;
+  --color-primary-muted: rgba(108, 99, 255, 0.10);
+  --color-success:       #16A34A;
+  --color-warning:       #D97706;
+  --color-danger:        #DC2626;
+  --color-text:          #0F172A;
+  --color-muted:         #64748B;
+
+  --glass-bg:            rgba(255, 255, 255, 0.75);
+  --glass-border:        rgba(0, 0, 0, 0.08);
+
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.08);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.10);
+  --shadow-lg: 0 8px 32px rgba(0, 0, 0, 0.14);
+}
+
+/* ============================
    Global Resets & Base
    ============================ */
 
@@ -206,10 +232,15 @@ a:hover {
 }
 
 /* DataTable */
+.p-datatable-table-container,
+.p-datatable-header,
 .p-datatable .p-datatable-thead > tr > th {
   background: var(--color-surface) !important;
   color: var(--color-muted) !important;
   border-color: var(--color-border) !important;
+}
+
+.p-datatable .p-datatable-thead > tr > th {
   font-weight: 600;
   font-size: 0.75rem;
   text-transform: uppercase;
@@ -228,6 +259,36 @@ a:hover {
 
 .p-datatable .p-datatable-tbody > tr > td {
   border-color: var(--color-border) !important;
+}
+
+/* Paginator */
+.p-paginator {
+  background: var(--color-surface) !important;
+  border-color: var(--color-border) !important;
+  color: var(--color-text) !important;
+}
+
+.p-paginator-page,
+.p-paginator-element,
+.p-paginator-first,
+.p-paginator-prev,
+.p-paginator-next,
+.p-paginator-last {
+  background: transparent !important;
+  color: var(--color-muted) !important;
+  border-color: transparent !important;
+}
+
+.p-paginator-page:hover,
+.p-paginator-element:hover {
+  background: var(--color-surface-hover) !important;
+  color: var(--color-text) !important;
+}
+
+.p-paginator-page.p-highlight {
+  background: var(--color-primary) !important;
+  color: #fff !important;
+  border-color: transparent !important;
 }
 
 /* InputText */
